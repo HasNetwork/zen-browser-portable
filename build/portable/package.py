@@ -240,6 +240,17 @@ def package_portable(args: argparse.Namespace) -> None:
             if os.path.isfile(src):
                 shutil.copy2(src, os.path.join(root, name))
 
+        # ── Copy enterprise policies.json ───────────────────────────
+        policies_src = os.path.join(args.assets_dir, "policies.json")
+        if os.path.isfile(policies_src):
+            if args.dmg:
+                dist_dir = os.path.join(app_dir, bundle_name, "Contents", "Resources", "distribution")
+            else:
+                dist_dir = os.path.join(app_dir, "distribution")
+            os.makedirs(dist_dir, exist_ok=True)
+            shutil.copy2(policies_src, os.path.join(dist_dir, "policies.json"))
+            print(f"  Installed: {os.path.relpath(os.path.join(dist_dir, 'policies.json'), root)}")
+
         # ── Create output archive ───────────────────────────────────
         output = args.output
         if output.endswith(".tar.gz") or output.endswith(".tgz"):

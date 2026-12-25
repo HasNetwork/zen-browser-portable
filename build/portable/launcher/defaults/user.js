@@ -20,9 +20,19 @@ user_pref("browser.cache.memory.capacity", 262144); // 256 MB
 // Portable installs are updated manually by replacing the App folder.
 user_pref("app.update.enabled", false);
 user_pref("app.update.auto", false);
+user_pref("app.update.mode", 0);
 user_pref("app.update.service.enabled", false);
 user_pref("app.update.staging.enabled", false);
 user_pref("app.update.background.scheduling.enabled", false);
+
+// ─── Windows Startup & Start Menu Isolation ─────────────────────────
+// Prevent portable installs from registering auto-startup or creating
+// a Private Browsing shortcut in the Windows Start Menu.
+user_pref("browser.startup.windowsLaunchOnLogin.disableLaunchOnLoginPrompt", true);
+user_pref("browser.startup.windowsLaunchOnLogin.enabled", false);
+user_pref("browser.startup.windowsLaunchOnLogin.defaultEnabled", false);
+user_pref("toolkit.winRegisterApplicationRestart", false);
+user_pref("browser.privacySegmentation.enabled", false);
 
 // ─── Default Browser ────────────────────────────────────────────────
 // Never ask — a portable install shouldn't register as default.

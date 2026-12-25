@@ -139,6 +139,18 @@ def _build_paf_inner(args: argparse.Namespace, tmp: str) -> None:
 
     print(f"  OK: Extracted to App/zen/ ({len(os.listdir(zen_dir))} items)")
 
+    # -- 2b. Install enterprise policies.json ----------------------
+    policies_path = args.policies
+    if not policies_path:
+        default_policies = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets", "policies.json")
+        if os.path.isfile(default_policies):
+            policies_path = default_policies
+    if policies_path and os.path.isfile(policies_path):
+        dist_dir = os.path.join(zen_dir, "distribution")
+        os.makedirs(dist_dir, exist_ok=True)
+        shutil.copy2(policies_path, os.path.join(dist_dir, "policies.json"))
+        print("  OK: Installed App/zen/distribution/policies.json")
+
     # -- 3. Generate icons -----------------------------------------
     print("\n[3/6] Generating icons ...")
     if args.icon and os.path.isfile(args.icon):
@@ -180,15 +192,22 @@ def _build_paf_inner(args: argparse.Namespace, tmp: str) -> None:
             f.write(content)
         print(f"  OK: PackageVersion={pkg_version}, DisplayVersion={args.version}")
 
-    # -- 5. Compile ZenBrowserPortable.exe (launcher) --------------
-    print("\n[5/6] Compiling launcher (NSIS) ...")
+    # -- 5. Install or compile ZenBrowserPortable.exe (launcher) ---
+    print("\n[5/6] Preparing launcher ...")
     launcher_nsi = os.path.join(paf_root, "launcher.nsi")
-    if os.path.isfile(launcher_nsi):
+    launcher_exe = os.path.join(paf_root, "ZenBrowserPortable.exe")
+    if args.launcher and os.path.isfile(args.launcher):
+        shutil.copy2(args.launcher, launcher_exe)
+        size_kb = os.path.getsize(launcher_exe) // 1024
+        print(f"  OK: Copied Go launcher ZenBrowserPortable.exe ({size_kb} KB)")
+        if os.path.isfile(launcher_nsi):
+            os.remove(launcher_nsi)
+    elif os.path.isfile(launcher_nsi):
+        print("  Compiling launcher (NSIS fallback) ...")
         orig_dir = os.getcwd()
         os.chdir(paf_root)
         run(["makensis", "/V2", launcher_nsi], "launcher compilation")
         os.chdir(orig_dir)
-        launcher_exe = os.path.join(paf_root, "ZenBrowserPortable.exe")
         if os.path.isfile(launcher_exe):
             size_kb = os.path.getsize(launcher_exe) // 1024
             print(f"  OK: ZenBrowserPortable.exe ({size_kb} KB)")
@@ -197,24 +216,26 @@ def _build_paf_inner(args: argparse.Namespace, tmp: str) -> None:
         # Remove the .nsi source from the final package
         os.remove(launcher_nsi)
     else:
-        print("  WARN: launcher.nsi not found, skipping")
+        print("  WARN: Neither --launcher nor launcher.nsi found, skipping")
 
     # -- 6. Compile .paf.exe (installer) --------------------------
     print("\n[6/6] Compiling installer (NSIS) ...")
     installer_nsi = os.path.join(paf_root, "installer.nsi")
     output_path = os.path.abspath(args.output)
     if os.path.isfile(installer_nsi):
+        # Move installer.nsi out of paf_root BEFORE makensis runs so it is not
+        # bundled inside the installed PAF package via `File /r "${PACKAGE_DIR}\*.*"`.
+        staged_installer_nsi = os.path.join(tmp, "installer.nsi")
+        shutil.move(installer_nsi, staged_installer_nsi)
         orig_dir = os.getcwd()
         os.chdir(paf_root)
         run(["makensis", "/V2",
              f"/DVERSION={args.version}",
              f"/DPACKAGE_DIR={paf_root}",
              f"/DOUTPUT={output_path}",
-             installer_nsi],
+             staged_installer_nsi],
             "installer compilation")
         os.chdir(orig_dir)
-        # Remove the .nsi source from package
-        os.remove(installer_nsi)
     else:
         print("  WARN: installer.nsi not found, falling back to ZIP")
 
@@ -241,6 +262,8 @@ def main() -> None:
     p.add_argument("--installer", required=True, help="Windows NSIS installer (.exe)")
     p.add_argument("--paf-template", required=True, help="PAF template directory")
     p.add_argument("--icon", help="Source PNG for icon generation")
+    p.add_argument("--launcher", help="Optional pre-compiled Go launcher (.exe)")
+    p.add_argument("--policies", help="Optional policies.json path (defaults to assets/policies.json)")
     p.add_argument("--version", default="0.0.0", help="Version string (e.g. 1.19b)")
     p.add_argument("--output", required=True, help="Output .paf.exe path")
     args = p.parse_args()

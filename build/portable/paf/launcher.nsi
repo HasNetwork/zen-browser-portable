@@ -1,14 +1,15 @@
 ; ------------------------------------------------------------------
-; Zen Browser Portable - NSIS Launcher
+; Zen Browser Portable - NSIS Launcher (Fallback)
 ; Generates: ZenBrowserPortable.exe
 ;
 ; What it does:
 ;   1. Resolves its own directory
-;   2. Seeds Data\profile from App\DefaultData on first run
-;   3. Sets TEMP/TMP environment variables
-;   4. Launches zen.exe --profile "Data\profile" --no-remote
-;   5. Waits for the browser to exit
-;   6. Cleans up the temp directory
+;   2. Reads optional overrides from portable.ini / ZenBrowserPortable.ini
+;   3. Seeds Data\profile from App\DefaultData on first run
+;   4. Sets TEMP/TMP environment variables
+;   5. Launches zen.exe with --profile and pass-through arguments
+;   6. Waits for the browser to exit
+;   7. Cleans up temp directory and empty Zen AppData directories
 ; ------------------------------------------------------------------
 
 !include "FileFunc.nsh"
@@ -17,8 +18,17 @@
 ; -- Metadata ------------------------------------------------------
 Name "Zen Browser Portable"
 OutFile "ZenBrowserPortable.exe"
+Icon "App\AppInfo\appicon.ico"
 RequestExecutionLevel user
 SilentInstall silent
+
+VIProductVersion "1.0.0.0"
+VIAddVersionKey "ProductName" "Zen Browser Portable"
+VIAddVersionKey "CompanyName" "Zen Browser"
+VIAddVersionKey "FileDescription" "Zen Browser Portable Launcher"
+VIAddVersionKey "InternalName" "ZenBrowserPortable"
+VIAddVersionKey "OriginalFilename" "ZenBrowserPortable.exe"
+VIAddVersionKey "LegalCopyright" "MPL-2.0"
 
 ; -- Main ----------------------------------------------------------
 Section "Main"
@@ -26,10 +36,42 @@ Section "Main"
     ${GetParent} "$EXEPATH" $0
     StrCpy $INSTDIR "$0"
 
-    ; -- Seed Data\profile from DefaultData on first run -----------
-    IfFileExists "$INSTDIR\Data\profile\*.*" SkipSeed
-        CreateDirectory "$INSTDIR\Data\profile"
-        CopyFiles /SILENT "$INSTDIR\App\DefaultData\profile\*.*" "$INSTDIR\Data\profile"
+    ; -- Defaults --------------------------------------------------
+    StrCpy $2 "$INSTDIR\Data\profile"
+    StrCpy $3 ""
+    StrCpy $4 "true"
+    StrCpy $5 ""
+
+    ; Check ZenBrowserPortable.ini first, then portable.ini overrides
+    ${If} ${FileExists} "$INSTDIR\ZenBrowserPortable.ini"
+        StrCpy $5 "$INSTDIR\ZenBrowserPortable.ini"
+    ${EndIf}
+    ${If} ${FileExists} "$INSTDIR\portable.ini"
+        StrCpy $5 "$INSTDIR\portable.ini"
+    ${EndIf}
+
+    ${If} $5 != ""
+        ClearErrors
+        ReadINIStr $R0 "$5" "Portable" "ProfileDirectory"
+        ${If} $R0 != ""
+            StrCpy $2 "$INSTDIR\$R0"
+        ${EndIf}
+        ClearErrors
+        ReadINIStr $R0 "$5" "Portable" "AdditionalParameters"
+        ${If} $R0 != ""
+            StrCpy $3 "$R0"
+        ${EndIf}
+        ClearErrors
+        ReadINIStr $R0 "$5" "Portable" "AllowMultipleInstances"
+        ${If} $R0 != ""
+            StrCpy $4 "$R0"
+        ${EndIf}
+    ${EndIf}
+
+    ; -- Seed profile from DefaultData on first run ----------------
+    IfFileExists "$2\*.*" SkipSeed
+        CreateDirectory "$2"
+        CopyFiles /SILENT "$INSTDIR\App\DefaultData\profile\*.*" "$2"
     SkipSeed:
 
     ; -- Create temp directory -------------------------------------
@@ -48,9 +90,30 @@ Section "Main"
         Quit
     LaunchApp:
 
+    ; Build arguments
+    StrCpy $R1 '--profile "$2"'
+    ${If} $4 != "false"
+    ${AndIf} $4 != "0"
+    ${AndIf} $4 != "no"
+        StrCpy $R1 '$R1 --no-remote'
+    ${EndIf}
+    ${If} $3 != ""
+        StrCpy $R1 '$R1 $3'
+    ${EndIf}
+
+    ${GetParameters} $R2
+    ${If} $R2 != ""
+        StrCpy $R1 '$R1 $R2'
+    ${EndIf}
+
     ; Launch the browser and wait for it to exit
-    ExecWait '"$1" --profile "$INSTDIR\Data\profile" --no-remote'
+    ExecWait '"$1" $R1'
 
     ; -- Cleanup temp directory ------------------------------------
     RMDir /r "$INSTDIR\Data\temp"
+
+    ; -- Remove empty leftover Zen AppData directories (never /r) --
+    RMDir "$APPDATA\zen\Profiles"
+    RMDir "$APPDATA\zen"
+    RMDir "$LOCALAPPDATA\zen"
 SectionEnd

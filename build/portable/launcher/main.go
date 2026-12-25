@@ -4,8 +4,8 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Build (native):  go build -ldflags="-s -w -H=windowsgui" -o zen-portable.exe .
-// Build (cross):   GOOS=windows GOARCH=amd64 go build -ldflags="-s -w -H=windowsgui" -o zen-portable.exe .
+// Build (native):  go build -trimpath -ldflags="-H=windowsgui" -o zen-portable.exe .
+// Build (cross):   GOOS=windows GOARCH=amd64 go build -trimpath -ldflags="-H=windowsgui" -o zen-portable.exe .
 
 package main
 
@@ -15,8 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"syscall"
-	"unsafe"
+	"time"
 )
 
 // Embedded default user.js — written to the profile on first launch.
@@ -24,54 +23,32 @@ import (
 //go:embed defaults/user.js
 var defaultUserJS []byte
 
-// ── Windows MessageBox via user32.dll ──────────────────────────────
-
-var (
-	modUser32   = syscall.NewLazyDLL("user32.dll")
-	procMsgBoxW = modUser32.NewProc("MessageBoxW")
-)
-
-const (
-	mbOK      = 0x00000000
-	mbIconErr = 0x00000010
-)
-
-func showError(msg string) {
-	title, _ := syscall.UTF16PtrFromString("Zen Browser Portable")
-	text, _ := syscall.UTF16PtrFromString(msg)
-	procMsgBoxW.Call(
-		0,
-		uintptr(unsafe.Pointer(text)),
-		uintptr(unsafe.Pointer(title)),
-		mbIconErr|mbOK,
-	)
-}
-
 func fatal(msg string) {
 	showError(msg)
 	os.Exit(1)
 }
 
-// ── Main ───────────────────────────────────────────────────────────
-
 func main() {
-	// 1. Resolve the launcher's own directory (handles shortcuts, etc.)
+	// 1. Resolve the launcher's own directory (handles shortcuts, symlinks, cloud sync stubs)
 	exePath, err := os.Executable()
 	if err != nil {
 		fatal("Cannot determine launcher location:\n" + err.Error())
 	}
-	exePath, _ = filepath.EvalSymlinks(exePath)
+	if resolved, err := filepath.EvalSymlinks(exePath); err == nil && resolved != "" {
+		exePath = resolved
+	}
 	root := filepath.Dir(exePath)
 
-	// 2. Define the portable directory layout
-	appDir := filepath.Join(root, "App")
-	zenExe := filepath.Join(appDir, "zen.exe")
-	dataDir := filepath.Join(root, "Data")
-	profileDir := filepath.Join(dataDir, "profile")
-	tempDir := filepath.Join(dataDir, "temp")
-	cacheDir := filepath.Join(dataDir, "cache")
+	// 2. Load configuration (portable.ini / ZenBrowserPortable.ini) with layout auto-detect
+	cfg := loadConfig(root)
+	appDir := resolvePath(root, cfg.AppDir)
+	zenExe := filepath.Join(appDir, cfg.Executable)
+	profileDir := resolvePath(root, cfg.ProfileDir)
+	tempDir := resolvePath(root, cfg.TempDir)
+	cacheDir := resolvePath(root, cfg.CacheDir)
+	settingsDir := resolvePath(root, cfg.SettingsDir)
 
-	// 3. Verify zen.exe exists
+	// 3. Verify browser executable exists
 	if _, err := os.Stat(zenExe); os.IsNotExist(err) {
 		fatal(fmt.Sprintf(
 			"Zen Browser not found!\n\n"+
@@ -82,7 +59,11 @@ func main() {
 	}
 
 	// 4. Create data directories
-	for _, d := range []string{profileDir, tempDir, cacheDir} {
+	dirs := []string{profileDir, tempDir, cacheDir}
+	if settingsDir != "" {
+		dirs = append(dirs, settingsDir)
+	}
+	for _, d := range dirs {
 		if err := os.MkdirAll(d, 0o755); err != nil {
 			fatal(fmt.Sprintf("Cannot create directory:\n  %s\n\n%s", d, err.Error()))
 		}
@@ -101,9 +82,18 @@ func main() {
 	os.Setenv("TMP", tempDir)
 	os.Setenv("MOZ_CRASHREPORTER_DISABLE", "1")
 
-	// 7. Launch zen.exe with portable arguments
-	args := []string{"--profile", profileDir, "--no-remote"}
-	args = append(args, os.Args[1:]...) // pass-through (URLs, flags, etc.)
+	// 7. Snapshot %APPDATA%\zen\Profiles to detect internal Backup Restore profiles
+	appData := os.Getenv("APPDATA")
+	localAppData := os.Getenv("LOCALAPPDATA")
+	var profilesRoot string
+	if appData != "" {
+		profilesRoot = filepath.Join(appData, "zen", "Profiles")
+	}
+	beforeProfiles := snapshotProfileDirs(profilesRoot)
+	startTime := time.Now()
+
+	// 8. Launch browser with portable arguments
+	args := buildLaunchArgs(cfg, root, os.Args[1:])
 
 	cmd := exec.Command(zenExe, args...)
 	cmd.Dir = appDir
@@ -112,5 +102,28 @@ func main() {
 	if err := cmd.Start(); err != nil {
 		fatal("Failed to start Zen Browser:\n" + err.Error())
 	}
-	cmd.Wait()
+	_ = cmd.Wait()
+
+	// 9. Sync back any profile created by Zen's internal Backup Restore flow
+	if profilesRoot != "" {
+		if restored := findRestoredProfile(profilesRoot, beforeProfiles, startTime); restored != "" {
+			waitForExeExit(zenExe)
+			if err := syncRestoredProfile(restored, profileDir, defaultUserJS); err != nil {
+				showError("Failed to sync restored backup into portable profile:\n" + err.Error())
+			}
+		}
+	}
+
+	// 10. Remove leftover empty Zen AppData directories (non-empty dirs are untouched)
+	var cleanup []string
+	if appData != "" {
+		cleanup = append(cleanup,
+			filepath.Join(appData, "zen", "Profiles"),
+			filepath.Join(appData, "zen"),
+		)
+	}
+	if localAppData != "" {
+		cleanup = append(cleanup, filepath.Join(localAppData, "zen"))
+	}
+	cleanupEmptyDirs(cleanup...)
 }

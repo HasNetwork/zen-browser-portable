@@ -45,7 +45,19 @@
   -----
   * Disk cache is disabled by default for USB performance.
     Re-enable in about:config -> browser.cache.disk.enable
-  * Auto-updates are disabled. Update manually (see above).
+  * Auto-updates and Windows auto-startup are disabled via
+    distribution/policies.json and Data/profile/user.js.
+  * Optional overrides (ProfileDirectory, AppDirectory, Executable,
+    AdditionalParameters, LocalHomepage, AllowMultipleInstances) can be
+    uncommented in portable.ini.
+  * To pin to the Windows taskbar, right-click zen-portable.exe (or
+    ZenBrowserPortable.exe) in File Explorer -> Pin to taskbar. Do NOT
+    pin the running browser's taskbar button, or it will launch without
+    your portable profile.
+  * If running from iCloud Drive / OneDrive, mark the folder as
+    "Always keep on this device" to prevent online-only placeholder errors.
+  * Verify downloads against SHA256SUMS.txt on the release page if your
+    antivirus flags the launcher heuristically.
   * Settings are in Data/profile/user.js — edit freely.
   * To reset the browser, delete the "Data" folder.
 

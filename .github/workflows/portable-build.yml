@@ -35,11 +35,19 @@ jobs:
     steps:
       - name: Resolve latest upstream tag
         id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event.inputs.version }}"
           if [ -z "$TAG" ]; then
-            TAG=$(curl -s https://api.github.com/repos/zen-browser/desktop/releases/latest \
-              | python3 -c "import sys,json; print(json.load(sys.stdin)['tag_name'])")
+            TAG=$(curl -fsSL \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              https://api.github.com/repos/zen-browser/desktop/releases/latest \
+              | python3 -c "import sys,json; print(json.load(sys.stdin).get('tag_name', ''))")
+          fi
+          if [ -z "$TAG" ]; then
+            echo "ERROR: Failed to resolve upstream release tag." >&2
+            exit 1
           fi
           echo "Upstream tag: $TAG"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
@@ -150,8 +158,26 @@ jobs:
         working-directory: build/portable/launcher
         run: |
           mkdir -p winres
-          cp "$GITHUB_WORKSPACE/configs/branding/release/logo128.png" winres/icon.png 2>/dev/null || true
-          cat > winres/winres.json << 'MANIFEST'
+          cp "$GITHUB_WORKSPACE/configs/branding/release/logo128.png" winres/icon.png
+          WIN_VER=$(python3 -c '
+          import sys
+          tag = sys.argv[1].lstrip("v").replace("-", ".")
+          parts = tag.split(".")
+          while len(parts) < 4:
+              parts.append("0")
+          clean = []
+          for p in parts[:4]:
+              nums = ""
+              for c in p:
+                  if c.isdigit():
+                      nums += c
+                  else:
+                      break
+              clean.append(nums if nums else "0")
+          print(".".join(clean))
+          ' "${{ needs.check.outputs.tag }}")
+          echo "Windows resource version: $WIN_VER"
+          cat > winres/winres.json << MANIFEST
           {
             "RT_GROUP_ICON": {
               "APP": { "0000": ["icon.png"] }
@@ -159,7 +185,7 @@ jobs:
             "RT_MANIFEST": {
               "#1": {
                 "0000": {
-                  "identity": { "name": "Zen Browser Portable", "version": "1.0.0.0" },
+                  "identity": { "name": "Zen Browser Portable", "version": "${WIN_VER}" },
                   "description": "Zen Browser Portable Launcher",
                   "minimum-os": "win7",
                   "execution-level": "as-invoker",
@@ -171,7 +197,7 @@ jobs:
             "RT_VERSION": {
               "#1": {
                 "0000": {
-                  "fixed": { "file_version": "1.0.0.0", "product_version": "1.0.0.0" },
+                  "fixed": { "file_version": "${WIN_VER}", "product_version": "${WIN_VER}" },
                   "info": {
                     "0409": {
                       "CompanyName": "Zen Browser",
@@ -179,7 +205,9 @@ jobs:
                       "InternalName": "zen-portable",
                       "LegalCopyright": "MPL-2.0",
                       "OriginalFilename": "zen-portable.exe",
-                      "ProductName": "Zen Browser Portable"
+                      "ProductName": "Zen Browser Portable",
+                      "FileVersion": "${{ needs.check.outputs.tag }}",
+                      "ProductVersion": "${{ needs.check.outputs.tag }}"
                     }
                   }
                 }
@@ -187,9 +215,7 @@ jobs:
             }
           }
           MANIFEST
-          if [ -f winres/icon.png ]; then
-            go-winres make --arch ${{ matrix.goarch }} || echo "Warning: go-winres failed"
-          fi
+          go-winres make --arch ${{ matrix.goarch }}
 
       - name: Compile launcher (${{ matrix.goarch }})
         if: matrix.platform == 'windows'
@@ -199,7 +225,7 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           CGO_ENABLED: "0"
         run: |
-          go build -ldflags="-s -w -H=windowsgui" -o zen-portable.exe .
+          go build -trimpath -ldflags="-H=windowsgui" -o zen-portable.exe .
           ls -lh zen-portable.exe
 
       # ── Package ───────────────────────────────────────────────────
@@ -280,6 +306,90 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+
+      - name: Install go-winres
+        shell: bash
+        run: go install github.com/tc-hib/go-winres@latest
+
+      - name: Generate Windows resources (PAF launcher)
+        shell: bash
+        working-directory: build/portable/launcher
+        run: |
+          mkdir -p winres
+          cp "$GITHUB_WORKSPACE/configs/branding/release/logo128.png" winres/icon.png
+          WIN_VER=$(python -c '
+          import sys
+          tag = sys.argv[1].lstrip("v").replace("-", ".")
+          parts = tag.split(".")
+          while len(parts) < 4:
+              parts.append("0")
+          clean = []
+          for p in parts[:4]:
+              nums = ""
+              for c in p:
+                  if c.isdigit():
+                      nums += c
+                  else:
+                      break
+              clean.append(nums if nums else "0")
+          print(".".join(clean))
+          ' "${{ needs.check.outputs.tag }}")
+          echo "Windows resource version: $WIN_VER"
+          cat > winres/winres.json << MANIFEST
+          {
+            "RT_GROUP_ICON": {
+              "APP": { "0000": ["icon.png"] }
+            },
+            "RT_MANIFEST": {
+              "#1": {
+                "0000": {
+                  "identity": { "name": "Zen Browser Portable", "version": "${WIN_VER}" },
+                  "description": "Zen Browser Portable Launcher",
+                  "minimum-os": "win7",
+                  "execution-level": "as-invoker",
+                  "dpi-awareness": "per-monitor-v2",
+                  "use-common-controls-v6": true
+                }
+              }
+            },
+            "RT_VERSION": {
+              "#1": {
+                "0000": {
+                  "fixed": { "file_version": "${WIN_VER}", "product_version": "${WIN_VER}" },
+                  "info": {
+                    "0409": {
+                      "CompanyName": "Zen Browser",
+                      "FileDescription": "Zen Browser Portable Launcher",
+                      "InternalName": "ZenBrowserPortable",
+                      "LegalCopyright": "MPL-2.0",
+                      "OriginalFilename": "ZenBrowserPortable.exe",
+                      "ProductName": "Zen Browser Portable",
+                      "FileVersion": "${{ needs.check.outputs.tag }}",
+                      "ProductVersion": "${{ needs.check.outputs.tag }}"
+                    }
+                  }
+                }
+              }
+            }
+          }
+          MANIFEST
+          go-winres make --arch amd64
+
+      - name: Compile Go launcher (PAF)
+        shell: bash
+        working-directory: build/portable/launcher
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -ldflags="-H=windowsgui" -o ZenBrowserPortable.exe .
+          ls -lh ZenBrowserPortable.exe
+
       - name: Build PAF package
         shell: bash
         run: |
@@ -288,9 +398,10 @@ jobs:
           find "/c/Program Files" "/c/Program Files (x86)" -name "makensis.exe" 2>/dev/null || true
 
           python build/portable/build_paf.py \
-            --installer   zen-installer.exe \
+            --installer    zen-installer.exe \
             --paf-template build/portable/paf \
             --icon         configs/branding/release/logo128.png \
+            --launcher     build/portable/launcher/ZenBrowserPortable.exe \
             --version      "${{ needs.check.outputs.tag }}" \
             --output       "ZenBrowserPortable_${{ needs.check.outputs.tag }}.paf.exe"
 
@@ -329,6 +440,28 @@ jobs:
       - name: List artifacts
         run: find artifacts -type f | sort
 
+      - name: Generate SHA256SUMS.txt
+        run: |
+          python3 -c '
+          import hashlib, os
+          entries = []
+          for root, _, files in os.walk("artifacts"):
+              for name in files:
+                  if name == "SHA256SUMS.txt":
+                      continue
+                  full = os.path.join(root, name)
+                  h = hashlib.sha256()
+                  with open(full, "rb") as fh:
+                      for chunk in iter(lambda: fh.read(1 << 20), b""):
+                          h.update(chunk)
+                  entries.append((name, h.hexdigest()))
+          entries.sort(key=lambda item: item[0])
+          with open("artifacts/SHA256SUMS.txt", "w", newline="\n") as out:
+              for name, digest in entries:
+                  out.write(f"{digest}  {name}\n")
+          '
+          cat artifacts/SHA256SUMS.txt
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -349,6 +482,7 @@ jobs:
             | `ZenBrowserPortable-linux-aarch64.tar.gz` | 🐧 Linux ARM64 | Standalone |
             | `ZenBrowserPortable-macos-universal.tar.gz` | 🍎 macOS Universal | Standalone |
             | `ZenBrowserPortable_*.paf.exe` | 🪟 Windows x64 | PortableApps.com Format |
+            | `SHA256SUMS.txt` | All | SHA-256 checksums |
 
             ### Usage
             - **Standalone**: Download → Extract → Run `zen-portable.exe` (Windows) or `./zen-portable` (Linux/macOS)
@@ -367,3 +501,4 @@ jobs:
             artifacts/ZenBrowserPortable-macos-universal.tar.gz/ZenBrowserPortable-macos-universal.tar.gz
             artifacts/ZenBrowserPortable-paf/ZenBrowserPortable_*.paf.exe
             artifacts/ZenBrowserPortable-paf/ZenBrowserPortable_*.zip
+            artifacts/SHA256SUMS.txt

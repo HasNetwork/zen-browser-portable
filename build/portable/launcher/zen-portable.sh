@@ -16,15 +16,85 @@ while [ -L "$SOURCE" ]; do
 done
 PORTABLE_DIR="$(cd -P "$(dirname "$SOURCE")" && pwd)"
 
+# ── Default directory layout & options ──────────────────────────────
+APP_DIR_CFG=""
+PROFILE_DIR_CFG="Data/profile"
+SETTINGS_DIR_CFG=""
+TEMP_DIR_CFG="Data/temp"
+CACHE_DIR_CFG="Data/cache"
+EXECUTABLE_CFG=""
+ADDITIONAL_PARAMS=""
+LOCAL_HOMEPAGE=""
+ALLOW_MULTIPLE="true"
+
+# ── Parse portable.ini if present ───────────────────────────────────
+trim() {
+    local var="$1"
+    var="${var#"${var%%[![:space:]]*}"}"
+    var="${var%"${var##*[![:space:]]}"}"
+    printf '%s' "$var"
+}
+
+resolve_path() {
+    local p="${1//\\//}"
+    if [[ "$p" = /* ]]; then
+        printf '%s' "$p"
+    else
+        printf '%s' "$PORTABLE_DIR/$p"
+    fi
+}
+
+INI_FILE="$PORTABLE_DIR/portable.ini"
+if [ -f "$INI_FILE" ]; then
+    while IFS= read -r raw_line || [ -n "$raw_line" ]; do
+        line="${raw_line%$'\r'}"
+        line="$(trim "$line")"
+        case "$line" in
+            ""|";"*|"#"*|"["*"]") continue ;;
+        esac
+        if [[ "$line" != *=* ]]; then
+            continue
+        fi
+        key="$(trim "${line%%=*}")"
+        val="$(trim "${line#*=}")"
+        [ -z "$val" ] && continue
+        key_lower="$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')"
+        case "$key_lower" in
+            appdirectory|firefoxdirectory|zendirectory) APP_DIR_CFG="$val" ;;
+            profiledirectory) PROFILE_DIR_CFG="$val" ;;
+            settingsdirectory) SETTINGS_DIR_CFG="$val" ;;
+            tempdirectory) TEMP_DIR_CFG="$val" ;;
+            cachedirectory) CACHE_DIR_CFG="$val" ;;
+            executable|firefoxexecutable|zenexecutable) EXECUTABLE_CFG="$val" ;;
+            additionalparameters) ADDITIONAL_PARAMS="$val" ;;
+            localhomepage) LOCAL_HOMEPAGE="$val" ;;
+            allowmultipleinstances)
+                val_lower="$(printf '%s' "$val" | tr '[:upper:]' '[:lower:]')"
+                case "$val_lower" in
+                    false|0|no|off) ALLOW_MULTIPLE="false" ;;
+                    true|1|yes|on) ALLOW_MULTIPLE="true" ;;
+                esac
+                ;;
+        esac
+    done < "$INI_FILE"
+fi
+
 # ── Directory layout ───────────────────────────────────────────────
-APP_DIR="$PORTABLE_DIR/App"
 DATA_DIR="$PORTABLE_DIR/Data"
-PROFILE_DIR="$DATA_DIR/profile"
-TEMP_DIR="$DATA_DIR/temp"
-CACHE_DIR="$DATA_DIR/cache"
+if [ -n "$APP_DIR_CFG" ]; then
+    APP_DIR="$(resolve_path "$APP_DIR_CFG")"
+else
+    APP_DIR="$PORTABLE_DIR/App"
+fi
+PROFILE_DIR="$(resolve_path "$PROFILE_DIR_CFG")"
+TEMP_DIR="$(resolve_path "$TEMP_DIR_CFG")"
+CACHE_DIR="$(resolve_path "$CACHE_DIR_CFG")"
 
 # ── Create data directories ────────────────────────────────────────
 mkdir -p "$PROFILE_DIR" "$TEMP_DIR" "$CACHE_DIR"
+if [ -n "$SETTINGS_DIR_CFG" ]; then
+    mkdir -p "$(resolve_path "$SETTINGS_DIR_CFG")"
+fi
 
 # ── Seed user.js on first run ──────────────────────────────────────
 USER_JS="$PROFILE_DIR/user.js"
@@ -40,8 +110,12 @@ export TEMP="$TEMP_DIR"
 export TMP="$TEMP_DIR"
 export MOZ_CRASHREPORTER_DISABLE=1
 
-# ── Check system dependencies (Linux only) ─────────────────────────
+# ── Linux XDG isolation & dependency check ─────────────────────────
 if [ "$(uname)" = "Linux" ]; then
+    mkdir -p "$DATA_DIR/config"
+    export XDG_CONFIG_HOME="$DATA_DIR/config"
+    export XDG_CACHE_HOME="$CACHE_DIR"
+
     MISSING=""
     PACKAGES=""
 
@@ -77,7 +151,9 @@ fi
 # ── Find zen executable ────────────────────────────────────────────
 ZEN_EXE=""
 
-if [ -f "$APP_DIR/zen" ]; then
+if [ -n "$EXECUTABLE_CFG" ] && [ -f "$APP_DIR/$EXECUTABLE_CFG" ]; then
+    ZEN_EXE="$APP_DIR/$EXECUTABLE_CFG"
+elif [ -f "$APP_DIR/zen" ]; then
     # Linux: binary directly in App/
     ZEN_EXE="$APP_DIR/zen"
 elif [ -f "$APP_DIR/zen-bin" ]; then
@@ -109,7 +185,27 @@ if [ -z "$ZEN_EXE" ] || [ ! -f "$ZEN_EXE" ]; then
     exit 1
 fi
 
+# ── Build launch arguments ─────────────────────────────────────────
+ARGS=(--profile "$PROFILE_DIR")
+if [ "$ALLOW_MULTIPLE" = "true" ]; then
+    ARGS+=(--no-remote)
+fi
+if [ -n "$ADDITIONAL_PARAMS" ]; then
+    # shellcheck disable=SC2206
+    eval "EXTRA_ARGS=($ADDITIONAL_PARAMS)"
+    ARGS+=("${EXTRA_ARGS[@]}")
+fi
+if [ $# -gt 0 ]; then
+    ARGS+=("$@")
+elif [ -n "$LOCAL_HOMEPAGE" ]; then
+    if [[ "$LOCAL_HOMEPAGE" == *"://"* ]]; then
+        ARGS+=("$LOCAL_HOMEPAGE")
+    else
+        ARGS+=("$(resolve_path "$LOCAL_HOMEPAGE")")
+    fi
+fi
+
 # ── Launch ──────────────────────────────────────────────────────────
 # Ensure execute permission (may be lost on FAT32/exFAT or after extract)
 chmod +x "$ZEN_EXE" 2>/dev/null || true
-exec "$ZEN_EXE" --profile "$PROFILE_DIR" --no-remote "$@"
+exec "$ZEN_EXE" "${ARGS[@]}"

@@ -99,19 +99,45 @@ ZenBrowserPortable/
 
 ## ⚙️ Portable Mode Defaults
 
-The portable launcher applies these preferences via `Data/profile/user.js` (editable):
+The portable launcher applies these defaults via `Data/profile/user.js` (editable) and `distribution/policies.json`:
 
 - 🚫 **Disk cache disabled** — uses RAM cache (256 MB) for USB performance
-- 🚫 **Auto-updates disabled** — update manually by replacing `App/`
+- 🚫 **Auto-updates disabled** — enforced by `policies.json` (`DisableAppUpdate`) so update pop-ups do not appear; update manually by replacing `App/`
+- 🚫 **Windows auto-startup disabled** — prevents Zen from registering login startup or creating a Private Browsing Start Menu shortcut
 - 🚫 **Default browser check disabled** — portable apps shouldn't register as default
 - 🚫 **Telemetry & crash reporter disabled** — no data sent
+- 🚫 **Profile refresh disabled** — prevents accidental resets outside `Data/`
 - ✅ **`zen.portable.mode = true`** — signals portable mode to Zen
 
-You can change any of these in `about:config` or by editing `Data/profile/user.js`.
+You can change user preferences in `about:config` or by editing `Data/profile/user.js`.
+
+## 🛠️ Configuration (`portable.ini`)
+
+You can customize paths and launch options by uncommenting keys in `portable.ini` next to the launcher (relative paths resolve from the portable folder):
+
+```ini
+[Portable]
+Mode=portable
+AppDirectory=App
+ProfileDirectory=Data\profile
+SettingsDirectory=Data\settings
+TempDirectory=Data\temp
+CacheDirectory=Data\cache
+Executable=zen.exe
+AdditionalParameters=
+LocalHomepage=
+AllowMultipleInstances=true
+```
+
+## 📌 Tips & Troubleshooting
+
+- **Pinning to the Windows Taskbar:** Right-click **`zen-portable.exe`** (or **`ZenBrowserPortable.exe`** for PAF) in File Explorer and choose **Pin to taskbar**. Do **not** pin the running browser's taskbar button directly — Windows pins `App\zen.exe` without `--profile`, which opens a non-portable profile.
+- **Cloud-Sync Folders (iCloud Drive, OneDrive, etc.):** Make sure the entire `ZenBrowserPortable/` folder is set to **"Always keep on this device"** so files are not offloaded as online-only placeholders while the browser runs. Pause syncing if you see lock/profile conflicts.
+- **Antivirus / SmartScreen False Positives:** Unsigned Go/NSIS launchers are occasionally flagged heuristically by AV engines. Each release includes **`SHA256SUMS.txt`** so you can verify download integrity, and you can build the launcher directly from source using the commands below.
 
 ## 🏗️ How It Works
 
-**Windows (Standalone):** The launcher (`zen-portable.exe`) is a small Go program (~2 MB) that resolves its own directory, redirects TEMP/TMP, and launches `zen.exe --profile Data/profile --no-remote`.
+**Windows (Standalone):** The launcher (`zen-portable.exe`) is a small Go program that resolves its own directory, reads optional `portable.ini` overrides, redirects TEMP/TMP, launches `zen.exe --profile Data/profile --no-remote`, syncs back any profile created by Zen's internal Backup Restore flow, and cleans up empty leftover `%APPDATA%\zen` / `%LOCALAPPDATA%\zen` folders.
 
 **Windows (PAF):** The launcher (`ZenBrowserPortable.exe`) is compiled by the [PortableApps.com Launcher](https://portableapps.com/apps/development/portableapps.com_launcher). It does the same job — redirects profile, temp, and APPDATA — but integrates with the PortableApps.com Platform menu and follows the [PAF spec](https://portableapps.com/development/portableapps.com_format).
 

@@ -16,6 +16,13 @@ user_pref("app.update.auto", false);
 user_pref("app.update.mode", 0);
 user_pref("app.update.service.enabled", false);
 
+// ── Windows startup & Start Menu isolation ────────────────────────
+user_pref("browser.startup.windowsLaunchOnLogin.disableLaunchOnLoginPrompt", true);
+user_pref("browser.startup.windowsLaunchOnLogin.enabled", false);
+user_pref("browser.startup.windowsLaunchOnLogin.defaultEnabled", false);
+user_pref("toolkit.winRegisterApplicationRestart", false);
+user_pref("browser.privacySegmentation.enabled", false);
+
 // ── Don't check for default browser ───────────────────────────────
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.shell.didSkipDefaultBrowserCheckOnFirstRun", true);

@@ -1,0 +1,32 @@
+{
+  "policies": {
+    "DisableAppUpdate": true,
+    "AppAutoUpdate": false,
+    "DontCheckDefaultBrowser": true,
+    "DisableTelemetry": true,
+    "DisableFeedbackCommands": true,
+    "DisableProfileRefresh": true,
+    "Preferences": {
+      "browser.startup.windowsLaunchOnLogin.enabled": {
+        "Value": false,
+        "Status": "default"
+      },
+      "browser.startup.windowsLaunchOnLogin.defaultEnabled": {
+        "Value": false,
+        "Status": "default"
+      },
+      "browser.startup.windowsLaunchOnLogin.disableLaunchOnLoginPrompt": {
+        "Value": true,
+        "Status": "default"
+      },
+      "toolkit.winRegisterApplicationRestart": {
+        "Value": false,
+        "Status": "default"
+      },
+      "browser.privacySegmentation.enabled": {
+        "Value": false,
+        "Status": "default"
+      }
+    }
+  }
+}
