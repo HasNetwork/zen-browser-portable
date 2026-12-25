@@ -188,8 +188,8 @@ jobs:
                   "identity": { "name": "Zen Browser Portable", "version": "${WIN_VER}" },
                   "description": "Zen Browser Portable Launcher",
                   "minimum-os": "win7",
-                  "execution-level": "as-invoker",
-                  "dpi-awareness": "per-monitor-v2",
+                  "execution-level": "",
+                  "dpi-awareness": "per monitor v2",
                   "use-common-controls-v6": true
                 }
               }
@@ -350,8 +350,8 @@ jobs:
                   "identity": { "name": "Zen Browser Portable", "version": "${WIN_VER}" },
                   "description": "Zen Browser Portable Launcher",
                   "minimum-os": "win7",
-                  "execution-level": "as-invoker",
-                  "dpi-awareness": "per-monitor-v2",
+                  "execution-level": "",
+                  "dpi-awareness": "per monitor v2",
                   "use-common-controls-v6": true
                 }
               }
